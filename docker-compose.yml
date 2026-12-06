@@ -1,0 +1,113 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is required}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      POSTGRES_DB: postgres
+      DB_NAME: ${DB_NAME:?DB_NAME is required}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${DB_NAME}\"" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: on-failure
+    networks:
+      - my-network
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth/Dockerfile
+    container_name: auth-service
+    environment:
+      - APP_MODE=${APP_MODE}
+      - PORT=${PORT}
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=5432
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=${DB_NAME}
+      - AUTH_BASE_URL=${AUTH_BASE_URL}
+      - AUTH_SERVICE_PORT=${AUTH_SERVICE_PORT}
+      - CONTENT_BASE_URL=${CONTENT_BASE_URL}
+      - CONTENT_SERVICE_PORT=${CONTENT_SERVICE_PORT}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      - JWT_EXPIRE_DURATION=${JWT_EXPIRE_DURATION}
+    ports:
+      - ${AUTH_SERVICE_PORT}
+    restart: on-failure
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - my-network
+
+  content-service:
+    build:
+      context: .
+      dockerfile: content/Dockerfile
+    container_name: content-service
+    environment:
+      - APP_MODE=${APP_MODE}
+      - PORT=${PORT}
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=5432
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=${DB_NAME}
+      - AUTH_BASE_URL=${AUTH_BASE_URL}
+      - AUTH_SERVICE_PORT=${AUTH_SERVICE_PORT}
+      - CONTENT_BASE_URL=${CONTENT_BASE_URL}
+      - CONTENT_SERVICE_PORT=${CONTENT_SERVICE_PORT}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      - JWT_EXPIRE_DURATION=${JWT_EXPIRE_DURATION}
+    ports:
+      - ${CONTENT_SERVICE_PORT}
+    restart: on-failure
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - my-network
+
+  gateway-service:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    container_name: gateway-service
+    environment:
+      - APP_MODE=${APP_MODE}
+      - PORT=${PORT}
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=${DB_PORT}
+      - DB_USERNAME=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=${DB_NAME}
+      - AUTH_BASE_URL=${AUTH_BASE_URL}
+      - AUTH_SERVICE_PORT=${AUTH_SERVICE_PORT}
+      - CONTENT_BASE_URL=${CONTENT_BASE_URL}
+      - CONTENT_SERVICE_PORT=${CONTENT_SERVICE_PORT}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      - JWT_EXPIRE_DURATION=${JWT_EXPIRE_DURATION}
+    ports:
+      - ${PORT}:${PORT}
+    restart: on-failure
+    depends_on:
+      - auth-service
+      - content-service
+    networks:
+      - my-network
+
+volumes:
+  postgres_data:
+
+networks:
+  my-network:
+    driver: bridge
