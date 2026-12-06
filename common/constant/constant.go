@@ -1,5 +1,7 @@
 package constant
 
+import "common/utils"
+
 const PORT = "PORT"
 
 const (
@@ -19,6 +21,13 @@ const (
 const (
 	JWT_EXPIRE_DURATION = "JWT_EXPIRE_DURATION"
 	JWT_SECRET_KEY      = "JWT_SECRET_KEY"
+)
+
+const (
+	KAFKA_BOOTSTRAP_SERVER  = "KAFKA_BOOTSTRAP_SERVER"
+	KAFKA_GROUP_ID          = "KAFKA_GROUP_ID"
+	KAFKA_TOPIC             = "KAFKA_TOPIC"
+	KAFKA_AUTO_OFFSET_RESET = "KAFKA_AUTO_OFFSET_RESET"
 )
 
 const (
@@ -56,3 +65,5 @@ const (
 	ERR_INVALID_TOKEN = "invalid token"
 	ERR_INVALID_ID    = "invalid id"
 )
+
+var KAFKA_CMS_TOPIC = utils.GetConfig(KAFKA_TOPIC)

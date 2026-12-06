@@ -4,12 +4,19 @@ import (
 	"common/clients"
 	"common/constant"
 	"common/dtos"
+	kafkalib "common/kafka"
 	"common/utils"
+	"encoding/csv"
+	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
+	"uuid"
 
+	"github.com/confluentinc/confluent-kafka-go/v2/kafka"
 	"github.com/gofiber/fiber/v3"
 )
 
@@ -56,6 +63,112 @@ func UpdateContent(ctx fiber.Ctx) error {
 func DeleteContent(ctx fiber.Ctx) error {
 	endpoint := "/contents/" + url.PathEscape(ctx.Params("id"))
 	return forwardContentRequest(ctx, http.MethodDelete, endpoint, nil)
+}
+
+func ImportContents(ctx fiber.Ctx) error {
+	file, err := ctx.FormFile("file")
+
+	if err != nil {
+		return ctx.Status(http.StatusUnprocessableEntity).JSON(dtos.Response[any]{
+			Status:  "failed",
+			Message: "file not found",
+		})
+	}
+
+	ext := strings.ToLower(filepath.Ext(file.Filename))
+
+	isFileValid := ext == ".csv"
+
+	if !isFileValid {
+		return ctx.Status(http.StatusUnprocessableEntity).JSON(dtos.Response[any]{
+			Status:  "failed",
+			Message: "invalid file format",
+		})
+	}
+
+	rawFile, err := file.Open()
+	if err != nil {
+		return ctx.Status(http.StatusInternalServerError).JSON(dtos.Response[any]{
+			Status:  "failed",
+			Message: "failed to open file",
+		})
+	}
+	defer rawFile.Close()
+
+	reader := csv.NewReader(rawFile)
+
+	_, err = reader.Read()
+	if err != nil {
+		return ctx.Status(http.StatusBadRequest).JSON(dtos.Response[any]{
+			Status:  "failed",
+			Message: "empty or unreadable CSV file",
+		})
+	}
+
+	kafkaConfig := kafkalib.KafkaProducerConfig{
+		BootstrapServer: utils.GetConfig(constant.KAFKA_BOOTSTRAP_SERVER),
+	}
+
+	producer, err := kafkaConfig.InitProducer()
+
+	if err != nil {
+		return ctx.Status(http.StatusInternalServerError).JSON(dtos.Response[any]{
+			Status:  "failed",
+			Message: "failed to init producer",
+		})
+	}
+
+	for {
+		row, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return ctx.Status(http.StatusBadRequest).JSON(dtos.Response[any]{
+				Status:  "failed",
+				Message: "error parsing CSV row " + err.Error(),
+			})
+		}
+
+		record := dtos.CreateContentRequest{
+			Title:   row[0],
+			Content: row[1],
+		}
+		rawRecord, err := json.Marshal(record)
+
+		if err != nil {
+			return ctx.Status(http.StatusBadRequest).JSON(dtos.Response[any]{
+				Status:  "failed",
+				Message: "error parsing record",
+			})
+		}
+
+		rawContent := string(rawRecord)
+
+		key := []byte(uuid.New().String())
+		value := rawContent
+
+		msg := &kafka.Message{
+			TopicPartition: kafka.TopicPartition{
+				Topic:     &constant.KAFKA_CMS_TOPIC,
+				Partition: kafka.PartitionAny,
+			},
+			Key:   key,
+			Value: []byte(value),
+		}
+
+		if err := producer.Produce(msg, nil); err != nil {
+			return ctx.Status(http.StatusInternalServerError).JSON(dtos.Response[any]{
+				Status:  "failed",
+				Message: "error when processing record",
+			})
+		}
+	}
+
+	return ctx.Status(http.StatusOK).JSON(dtos.Response[any]{
+		Status:  "success",
+		Message: "content import has been processed",
+	})
 }
 
 func forwardContentRequest(ctx fiber.Ctx, method, endpoint string, payload map[string]any) error {
