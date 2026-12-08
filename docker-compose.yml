@@ -21,6 +21,52 @@ services:
     networks:
       - my-network
 
+  kafka-app:
+    image: apache/kafka:4.1.0
+    container_name: kafka-app
+    restart: unless-stopped
+
+    ports:
+      - "9092:9094"
+      - "9093:9093"
+
+    environment:
+      # Node settings
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+
+      # Listener configuration
+      KAFKA_LISTENERS: "INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094"
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://kafka-app:9092,EXTERNAL://localhost:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+
+      # Controller quorum
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka-app:9093"
+
+      # Log configuration
+      KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+
+      # Single node settings
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+
+    networks:
+      - my-network
+
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: [ "CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1" ]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
   auth-service:
     build:
       context: .
@@ -40,8 +86,12 @@ services:
       - CONTENT_SERVICE_PORT=${CONTENT_SERVICE_PORT}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
       - JWT_EXPIRE_DURATION=${JWT_EXPIRE_DURATION}
+      - KAFKA_BOOTSTRAP_SERVER=${KAFKA_BOOTSTRAP_SERVER}
+      - KAFKA_GROUP_ID=${KAFKA_GROUP_ID}
+      - KAFKA_TOPIC=${KAFKA_TOPIC}
+      - KAFKA_AUTO_OFFSET_RESET=${KAFKA_AUTO_OFFSET_RESET}
     ports:
-      - ${AUTH_SERVICE_PORT}
+      - ${AUTH_SERVICE_PORT}:${AUTH_SERVICE_PORT}
     restart: on-failure
     depends_on:
       postgres:
@@ -68,11 +118,17 @@ services:
       - CONTENT_SERVICE_PORT=${CONTENT_SERVICE_PORT}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
       - JWT_EXPIRE_DURATION=${JWT_EXPIRE_DURATION}
+      - KAFKA_BOOTSTRAP_SERVER=${KAFKA_BOOTSTRAP_SERVER}
+      - KAFKA_GROUP_ID=${KAFKA_GROUP_ID}
+      - KAFKA_TOPIC=${KAFKA_TOPIC}
+      - KAFKA_AUTO_OFFSET_RESET=${KAFKA_AUTO_OFFSET_RESET}
     ports:
-      - ${CONTENT_SERVICE_PORT}
+      - ${CONTENT_SERVICE_PORT}:${CONTENT_SERVICE_PORT}
     restart: on-failure
     depends_on:
       postgres:
+        condition: service_healthy
+      kafka-app:
         condition: service_healthy
     networks:
       - my-network
@@ -86,7 +142,7 @@ services:
       - APP_MODE=${APP_MODE}
       - PORT=${PORT}
       - DB_HOST=${DB_HOST}
-      - DB_PORT=${DB_PORT}
+      - DB_PORT=5432
       - DB_USERNAME=${DB_USERNAME}
       - DB_PASSWORD=${DB_PASSWORD}
       - DB_NAME=${DB_NAME}
@@ -96,17 +152,26 @@ services:
       - CONTENT_SERVICE_PORT=${CONTENT_SERVICE_PORT}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
       - JWT_EXPIRE_DURATION=${JWT_EXPIRE_DURATION}
+      - KAFKA_BOOTSTRAP_SERVER=${KAFKA_BOOTSTRAP_SERVER}
+      - KAFKA_GROUP_ID=${KAFKA_GROUP_ID}
+      - KAFKA_TOPIC=${KAFKA_TOPIC}
+      - KAFKA_AUTO_OFFSET_RESET=${KAFKA_AUTO_OFFSET_RESET}
     ports:
       - ${PORT}:${PORT}
     restart: on-failure
     depends_on:
-      - auth-service
-      - content-service
+      auth-service:
+        condition: service_started
+      content-service:
+        condition: service_started
+      kafka-app:
+        condition: service_healthy
     networks:
       - my-network
 
 volumes:
   postgres_data:
+  kafka_data:
 
 networks:
   my-network:

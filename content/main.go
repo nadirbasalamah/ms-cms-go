@@ -4,6 +4,7 @@ import (
 	"common/constant"
 	"common/db/drivers"
 	"common/db/models"
+	kafkalib "common/kafka"
 	"common/utils"
 	"context"
 	"errors"
@@ -32,7 +33,21 @@ func main() {
 		log.Fatalf("content database migration failed: %v", err)
 	}
 
-	app := routes.NewApp(features.New(repository))
+	kafkaConfig := kafkalib.KafkaConsumerConfig{
+		BootstrapServer: utils.GetConfig(constant.KAFKA_BOOTSTRAP_SERVER),
+		GroupID:         utils.GetConfig(constant.KAFKA_GROUP_ID),
+		AutoOffsetReset: utils.GetConfig(constant.KAFKA_AUTO_OFFSET_RESET),
+	}
+
+	consumer, err := kafkaConfig.InitConsumer()
+
+	if err != nil {
+		log.Fatalf("failed to initialize kafka consumer: %v", err)
+	}
+
+	featureService := features.New(repository)
+
+	app := routes.NewApp(featureService)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -44,6 +59,10 @@ func main() {
 		}
 	}()
 
+	go func() {
+		features.ConsumeFromKafka(consumer, featureService)
+	}()
+
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -52,5 +71,8 @@ func main() {
 	}
 	if err := drivers.CloseDB(repository); err != nil {
 		log.Fatalf("error occurred when database closed: %v", err)
+	}
+	if err := consumer.Close(); err != nil {
+		log.Fatalf("error occurred when kafka consumer closed: %v", err)
 	}
 }

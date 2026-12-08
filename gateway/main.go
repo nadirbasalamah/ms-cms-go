@@ -50,6 +50,7 @@ func main() {
 	contentRoutes.Get("/contents", handlers.GetContents)
 	contentRoutes.Get("/contents/:id", handlers.GetContent)
 	contentRoutes.Post("/contents", handlers.CreateContent)
+	contentRoutes.Post("/contents/import", handlers.ImportContents)
 	contentRoutes.Patch("/contents/:id", handlers.UpdateContent)
 	contentRoutes.Delete("/contents/:id", handlers.DeleteContent)
 

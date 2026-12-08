@@ -1,5 +1,7 @@
 package constant
 
+import "common/utils"
+
 const PORT = "PORT"
 
 const (
@@ -56,3 +58,12 @@ const (
 	ERR_INVALID_TOKEN = "invalid token"
 	ERR_INVALID_ID    = "invalid id"
 )
+
+const (
+	KAFKA_BOOTSTRAP_SERVER  = "KAFKA_BOOTSTRAP_SERVER"
+	KAFKA_GROUP_ID          = "KAFKA_GROUP_ID"
+	KAFKA_TOPIC             = "KAFKA_TOPIC"
+	KAFKA_AUTO_OFFSET_RESET = "KAFKA_AUTO_OFFSET_RESET"
+)
+
+var KAFKA_TOPIC_CMS = utils.GetConfig(KAFKA_TOPIC)
